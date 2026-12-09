@@ -4,6 +4,7 @@ import Login from './components/Login.jsx';
 import Board from './components/Board.jsx';
 import Customers from './components/Customers.jsx';
 import { ToastProvider, useToast } from './components/Toast.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { closeTodo, useRoute } from './router.js';
 
 const TodoDetail = lazy(() => import('./components/TodoDetail.jsx'));
@@ -35,10 +36,12 @@ function Shell({ username, onLogout }) {
         </button>
       </header>
       <main className="main">
-        {route.view === 'board' && <Board customers={customers} changed={changed} />}
-        {route.view === 'customers' && (
-          <Customers customers={customers} reload={loadCustomers} selectedId={route.customerId} changed={changed} />
-        )}
+        <ErrorBoundary key={route.view}>
+          {route.view === 'board' && <Board customers={customers} changed={changed} />}
+          {route.view === 'customers' && (
+            <Customers customers={customers} reload={loadCustomers} selectedId={route.customerId} changed={changed} />
+          )}
+        </ErrorBoundary>
       </main>
       {route.todo && (
         <Suspense fallback={null}>
