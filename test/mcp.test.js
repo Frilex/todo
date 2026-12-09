@@ -167,6 +167,47 @@ test('MCP tools work end to end', async () => {
   assert.equal(moved.time, null);
 });
 
+test('CIMD client: metadata document fetched from claude.ai', async () => {
+  const CIMD = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === CIMD) {
+      return new Response(JSON.stringify({ client_id: CIMD, client_name: 'Claude', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return realFetch(url, init);
+  };
+  try {
+    const as = await (await fetch(base + '/.well-known/oauth-authorization-server')).json();
+    assert.equal(as.client_id_metadata_document_supported, true);
+    const qs = new URLSearchParams({
+      response_type: 'code', client_id: CIMD, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', state: 's',
+    });
+    const page = await (await fetch(`${base}/oauth/authorize?${qs}`)).text();
+    const rid = page.match(/name="rid" value="([^"]+)"/)[1];
+    const ok = await fetch(base + '/oauth/authorize', {
+      method: 'POST', redirect: 'manual',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ rid, action: 'allow', username: 'alex', password: 'geheim-1234' }),
+    });
+    const code = new URL(ok.headers.get('location')).searchParams.get('code');
+    const tok = await (
+      await fetch(base + '/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: CIMD, redirect_uri: REDIRECT, code_verifier: verifier }),
+      })
+    ).json();
+    assert.ok(tok.access_token);
+    // foreign hosts are never fetched
+    const evil = await fetch(`${base}/oauth/authorize?${new URLSearchParams({ ...Object.fromEntries(qs), client_id: 'https://evil.example/meta' })}`);
+    assert.equal(evil.status, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('notes conversion keeps structure', () => {
   const html = markdownToHtml('# Titel\nText mit [Link](https://x.de) & <tag>\n1. eins\n2. zwei');
   assert.match(html, /<h2>Titel<\/h2>/);

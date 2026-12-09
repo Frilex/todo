@@ -12,6 +12,9 @@ const ACCESS_TTL = 60 * 60 * 1000;
 const REFRESH_TTL = 90 * 864e5;
 const PENDING_TTL = 15 * 60 * 1000;
 const MAX_CLIENTS = 50;
+// Client ID Metadata Documents (CIMD) are only fetched from Anthropic's own hosts.
+const CIMD_HOSTS = new Set(['claude.ai', 'claude.com']);
+const CIMD_MAX_AGE = 24 * 60 * 60 * 1000;
 
 // Redirect targets Claude uses: the hosted apps, and loopback for Claude Code (any port).
 const HOSTED_REDIRECTS = new Set(['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']);
@@ -84,8 +87,42 @@ export function createOAuth(db, auth, { publicUrl } = {}) {
       FROM oauth_clients c JOIN oauth_tokens t ON t.client_id = c.client_id AND t.kind = 'refresh'
       GROUP BY c.client_id ORDER BY c.last_used_at DESC, c.created_at DESC`),
     deleteClient: db.prepare('DELETE FROM oauth_clients WHERE client_id = ?'),
+    upsertClient: db.prepare(`INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
+      VALUES (@id, @name, @uris, datetime('now'))
+      ON CONFLICT(client_id) DO UPDATE SET client_name = @name, redirect_uris = @uris, created_at = datetime('now')`),
     deleteAllClients: db.prepare('DELETE FROM oauth_clients'),
   };
+
+  const isCimdId = (id) => {
+    try {
+      const u = new URL(id);
+      return u.protocol === 'https:' && CIMD_HOSTS.has(u.hostname) && u.pathname !== '/';
+    } catch {
+      return false;
+    }
+  };
+
+  // Looks up a client: registered via DCR, or (CIMD) the client_id is the URL of its metadata document.
+  async function resolveClient(clientId) {
+    if (typeof clientId !== 'string' || !clientId) return null;
+    const row = q.client.get(clientId);
+    if (!isCimdId(clientId)) return row || null;
+    if (row && Date.now() - Date.parse(row.created_at.replace(' ', 'T') + 'Z') < CIMD_MAX_AGE) return row;
+    try {
+      const res = await fetch(clientId, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+      const text = res.ok ? await res.text() : '';
+      if (!text || text.length > 65536) throw new Error(`HTTP ${res.status}`);
+      const doc = JSON.parse(text);
+      const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris.filter((u) => typeof u === 'string' && allowedRedirect(u)) : [];
+      if (doc.client_id !== clientId || !uris.length) throw new Error('ungültiges Client-Dokument');
+      const name = typeof doc.client_name === 'string' ? doc.client_name.slice(0, 100) : 'Claude';
+      q.upsertClient.run({ id: clientId, name, uris: JSON.stringify(uris) });
+      return q.client.get(clientId);
+    } catch (e) {
+      console.warn('CIMD-Abruf fehlgeschlagen', clientId, e.message);
+      return row || null; // keep working with the last known document
+    }
+  }
 
   function issueTokens(clientId, scope) {
     const now = Date.now();
@@ -126,6 +163,7 @@ export function createOAuth(db, auth, { publicUrl } = {}) {
       grant_types_supported: ['authorization_code', 'refresh_token'],
       token_endpoint_auth_methods_supported: ['none'],
       code_challenge_methods_supported: ['S256'],
+      client_id_metadata_document_supported: true,
     });
   };
   router.get('/.well-known/oauth-authorization-server', serverMetadata);
@@ -216,9 +254,9 @@ ${
     });
   }
 
-  router.get('/oauth/authorize', (req, res) => {
+  router.get('/oauth/authorize', async (req, res) => {
     const p = req.query;
-    const client = typeof p.client_id === 'string' && q.client.get(p.client_id);
+    const client = await resolveClient(p.client_id);
     if (!client) return authorizeError(res, 'Unbekannter Client. Bitte die Verbindung in Claude neu hinzufügen.');
     const registered = JSON.parse(client.redirect_uris);
     const redirectUri = typeof p.redirect_uri === 'string' ? p.redirect_uri : registered.length === 1 ? registered[0] : '';
@@ -279,11 +317,11 @@ ${
   });
 
   // ---------- token ----------
-  router.post('/oauth/token', express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res) => {
+  router.post('/oauth/token', express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const b = req.body || {};
     const fail = (error, description, status = 400) => res.status(status).json({ error, error_description: description });
-    const client = typeof b.client_id === 'string' && q.client.get(b.client_id);
+    const client = await resolveClient(b.client_id);
     if (!client) return fail('invalid_client', 'Unbekannter Client.', 401);
 
     if (b.grant_type === 'authorization_code') {
