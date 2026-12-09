@@ -1,0 +1,33 @@
+# Portainer-Stack für die ToDo-App.
+# In Portainer: Stacks → Add stack → Web editor → diesen Inhalt einfügen.
+# APP_PASSWORD unten bei "Environment variables" setzen (nicht hier eintragen).
+
+services:
+  todo:
+    image: ghcr.io/frilex/todo:latest
+    container_name: todo-app
+    restart: unless-stopped
+    environment:
+      APP_USERNAME: ${APP_USERNAME:-alex}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD fehlt}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      TZ: Europe/Berlin
+    volumes:
+      # Datenbank (todo.db) und Dateianhänge liegen hier.
+      - todo-data:/data
+      # Alternativ ein Ordner auf dem NAS, z. B. für einfachere Backups:
+      # - /volume1/docker/todo:/data
+    networks:
+      - nextcloud_default
+    # Kein Port nach außen nötig: Nginx Proxy Manager erreicht den Container
+    # im Netzwerk nextcloud_default unter todo-app:3000.
+    # Nur zum Testen im LAN ohne Proxy einkommentieren:
+    # ports:
+    #   - "3000:3000"
+
+volumes:
+  todo-data:
+
+networks:
+  nextcloud_default:
+    external: true
