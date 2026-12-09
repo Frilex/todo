@@ -21,6 +21,8 @@ const app = createApp({
   password,
   maxUploadMb: Number(env.MAX_UPLOAD_MB) || 50,
   staticDir: path.join(root, 'dist'),
+  publicUrl: env.PUBLIC_URL || null,
+  timeZone: env.TZ || 'Europe/Berlin',
 });
 
 const port = Number(env.PORT) || 3000;

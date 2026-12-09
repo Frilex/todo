@@ -6,6 +6,7 @@ function parseHash() {
   const parts = path.split('/').filter(Boolean);
   const params = new URLSearchParams(query);
   const todo = params.get('todo') ? Number(params.get('todo')) : null;
+  if (parts[0] === 'einstellungen') return { view: 'settings', todo };
   if (parts[0] === 'kunden') return { view: 'customers', customerId: parts[1] || null, todo };
   return { view: 'board', todo };
 }

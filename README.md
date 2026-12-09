@@ -12,6 +12,7 @@ Persönliche ToDo-App im Stil eines Kanban-Boards: **jede Spalte ist ein Tag**. 
 - **Kunden & Projekte** in einem eigenen Bereich: anlegen, bearbeiten (Name, Farbe, Kontakt, Notizen), archivieren, löschen. Pro Kunde: offene/erledigte ToDos und die Summe der Arbeitszeit.
 - **Filter** nach Kunde/Projekt und „Erledigte anzeigen“.
 - **Handy & PC**: responsive, auf dem Handy als App installierbar (PWA), heller und dunkler Modus nach Systemeinstellung.
+- **Claude-Anbindung**: Claude kann über einen eigenen Connector ToDos, Unteraufgaben und Kunden/Projekte lesen, anlegen und ändern (siehe unten).
 - **Login** für einen Benutzer (Zugangsdaten über Umgebungsvariablen), Sperre nach 8 Fehlversuchen für 15 Minuten.
 
 ## Einrichtung auf dem NAS
@@ -41,6 +42,7 @@ Portainer holt den Code direkt aus GitHub und baut das Image auf dem NAS selbst.
    - `APP_PASSWORD` = ein langes, zufälliges Passwort (die App ist aus dem Internet erreichbar)
    - optional `APP_USERNAME` (Standard: `alex`)
    - optional `MAX_UPLOAD_MB` (Standard: `50`)
+   - `PUBLIC_URL` = die Adresse der App, genau wie im Browser, z. B. `https://todo.deinedomain.de` oder mit eigenem Port `https://todo.deinedomain.de:4443` (wichtig für die Claude-Anbindung)
    - optional `DATA_PATH` = Ordner auf dem NAS für Datenbank und Anhänge, z. B. `/volume1/docker/todo` (Ordner vorher anlegen, die Rechte setzt der Container selbst). Ohne diese Variable landen die Daten im Docker-Volume `todo_todo-data`.
 4. *Deploy the stack*. Der erste Build dauert auf dem NAS ein paar Minuten (Pakete laden, Oberfläche bauen).
 
@@ -72,6 +74,26 @@ Falls große Uploads abbrechen: im Proxy Host unter *Advanced* `client_max_body_
 - **Android (Chrome):** Seite öffnen → Menü ⋮ → *App installieren* bzw. *Zum Startbildschirm hinzufügen*.
 - **iPhone (Safari):** Seite öffnen → Teilen-Symbol → *Zum Home-Bildschirm*.
 
+## Claude-Anbindung
+
+Die App enthält einen MCP-Server unter `/mcp`. Damit kann Claude (claude.ai, Desktop- und Handy-App, Claude Code) deine ToDos lesen, anlegen und bearbeiten, z. B. „Leg mir für Donnerstag 10 Uhr einen Termin bei Müller an, mit den Unteraufgaben Angebot und Rechnung“.
+
+**Einrichten:**
+
+1. Im Stack die Variable `PUBLIC_URL` auf die Adresse der App setzen, genau wie sie im Browser steht, inklusive Port, z. B. `https://todo.deinedomain.de:4443`. Stack neu deployen.
+2. In Claude: **Customize → Connectors → + Add → Add custom connector** (deutsche Oberfläche: „Anpassen → Connectors“).
+3. Als URL `https://todo.deinedomain.de:4443/mcp` eintragen (also `PUBLIC_URL` + `/mcp`), **Continue**. Die Anmeldung erkennt Claude als „OAuth“; Client-ID und Secret leer lassen. **Add**, dann **Connect**.
+4. Es öffnet sich eine Seite der ToDo-App: mit `APP_USERNAME`/`APP_PASSWORD` anmelden und **Erlauben** klicken.
+5. Im Chat über das „+“-Menü bzw. die Connector-Auswahl „ToDo“ aktivieren.
+
+In der App unter ⚙ (oben rechts) stehen die Adresse zum Kopieren und alle verbundenen Zugänge; dort lässt sich jede Verbindung wieder trennen.
+
+**Was Claude kann:** ToDos auflisten und suchen (Zeitraum, Kunde, Status, Text), ein ToDo mit Notizen ansehen, ToDos anlegen/ändern/abschließen/löschen, Arbeitszeit setzen oder addieren, Unteraufgaben anlegen/abhaken/löschen, Kunden/Projekte auflisten, anlegen und ändern. Die Regel „erst alle Unteraufgaben, dann das ToDo“ gilt auch für Claude. Dateianhänge kann Claude nur sehen, nicht hochladen.
+
+**Sicherheit:** Die Anmeldung läuft über OAuth 2.1 mit PKCE. Registrieren können sich nur Clients mit den Rücksprung-Adressen von Claude, und jede Verbindung muss mit deinem Passwort freigegeben werden. Zugriffstokens gelten eine Stunde und werden automatisch erneuert; eine getrennte Verbindung ist sofort gesperrt. Claudes Server greifen aus dem Netz `160.79.104.0/21` zu; wer im Router oder Proxy nach Ländern/IPs filtert, muss dieses Netz für den Port der App zulassen.
+
+**Wenn das Verbinden scheitert:** Prüfen, ob `https://todo.deinedomain.de:4443/.well-known/oauth-protected-resource/mcp` im Browser eine Antwort mit genau dieser Adresse unter `resource` zeigt. Steht dort eine andere Adresse (z. B. ohne Port), ist `PUBLIC_URL` nicht oder falsch gesetzt.
+
 ## Updates
 
 Portainer → *Stacks* → `todo` → *Pull and redeploy*. Portainer holt den neuen Stand von `main` und baut das Image neu. Die Daten bleiben im Volume erhalten; Datenbank-Änderungen spielt die App beim Start automatisch ein.
@@ -97,6 +119,7 @@ Alles Wichtige liegt in `/data` im Container: `todo.db` (SQLite-Datenbank) und d
 | `APP_USERNAME` | ja | – | Benutzername für den Login |
 | `APP_PASSWORD` | ja | – | Passwort für den Login |
 | `MAX_UPLOAD_MB` | nein | `50` | maximale Größe pro Anhang |
+| `PUBLIC_URL` | für Claude | aus den Proxy-Headern | öffentliche Adresse der App inkl. Port, z. B. `https://todo.example.de:4443` |
 | `DATA_PATH` | nein | Volume `todo-data` | nur im Stack: NAS-Ordner für die Daten |
 | `PORT` | nein | `3000` | Port im Container |
 | `DATA_DIR` | nein | `/data` | Ordner für Datenbank und Anhänge |
@@ -114,6 +137,6 @@ npm run build && APP_USERNAME=alex APP_PASSWORD=test-passwort npm start
 
 Aufbau:
 
-- `server/`: Express-API, SQLite über `better-sqlite3`, Login, Datei-Uploads. Datenbank-Änderungen stehen als Migrationen in `server/db.js`.
+- `server/`: Express-API, SQLite über `better-sqlite3`, Login, Datei-Uploads. Datenbank-Änderungen stehen als Migrationen in `server/db.js`. Datenzugriff in `store.js`, Claude-Anbindung in `oauth.js` (Anmeldung) und `mcp.js` (Werkzeuge).
 - `web/`: React-Oberfläche (Vite), Drag & Drop mit dnd-kit, Editor mit Tiptap.
 - `Dockerfile`, `docker-compose.yml` (Portainer baut selbst), `docker-compose.ghcr.yml` (fertiges Image), `.github/workflows/docker.yml`: Image-Build und Betrieb.

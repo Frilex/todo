@@ -3,6 +3,7 @@ import { get, post, setUnauthorizedHandler } from './api.js';
 import Login from './components/Login.jsx';
 import Board from './components/Board.jsx';
 import Customers from './components/Customers.jsx';
+import Settings from './components/Settings.jsx';
 import { ToastProvider, useToast } from './components/Toast.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { closeTodo, useRoute } from './router.js';
@@ -31,6 +32,9 @@ function Shell({ username, onLogout }) {
           <a href="#/" className={route.view === 'board' ? 'active' : ''}>Board</a>
           <a href="#/kunden" className={route.view === 'customers' ? 'active' : ''}>Kunden &amp; Projekte</a>
         </nav>
+        <a href="#/einstellungen" className={`settings-link${route.view === 'settings' ? ' active' : ''}`} title="Claude-Zugriff" aria-label="Claude-Zugriff">
+          ⚙
+        </a>
         <button className="btn ghost small logout" onClick={onLogout} title={`Abmelden (${username})`}>
           Abmelden
         </button>
@@ -38,6 +42,7 @@ function Shell({ username, onLogout }) {
       <main className="main">
         <ErrorBoundary key={route.view}>
           {route.view === 'board' && <Board customers={customers} changed={changed} />}
+          {route.view === 'settings' && <Settings />}
           {route.view === 'customers' && (
             <Customers customers={customers} reload={loadCustomers} selectedId={route.customerId} changed={changed} />
           )}
