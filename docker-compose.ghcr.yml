@@ -1,0 +1,35 @@
+# Portainer-Stack für die ToDo-App, Variante mit fertigem Image von GHCR.
+# Nur nutzbar, wenn GitHub Actions und GitHub Packages für das Konto laufen.
+# Standard ist docker-compose.yml: dort baut Portainer das Image selbst.
+# In Portainer: Stacks → Add stack → Web editor → diesen Inhalt einfügen.
+# APP_PASSWORD unten bei "Environment variables" setzen (nicht hier eintragen).
+
+services:
+  todo:
+    image: ghcr.io/frilex/todo:latest
+    container_name: todo-app
+    restart: unless-stopped
+    environment:
+      APP_USERNAME: ${APP_USERNAME:-alex}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD fehlt}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      TZ: Europe/Berlin
+    volumes:
+      # Datenbank (todo.db) und Dateianhänge. Standard: Docker-Volume "todo-data".
+      # Für einen Ordner auf dem NAS die Umgebungsvariable DATA_PATH setzen,
+      # z. B. DATA_PATH=/volume1/docker/todo
+      - ${DATA_PATH:-todo-data}:/data
+    networks:
+      - nextcloud_default
+    # Kein Port nach außen nötig: Nginx Proxy Manager erreicht den Container
+    # im Netzwerk nextcloud_default unter todo-app:3000.
+    # Nur zum Testen im LAN ohne Proxy einkommentieren:
+    # ports:
+    #   - "3000:3000"
+
+volumes:
+  todo-data:
+
+networks:
+  nextcloud_default:
+    external: true
