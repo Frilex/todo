@@ -43,7 +43,8 @@ export default function Board({ customers, changed }) {
   const [today, setToday] = useState(todayISO);
   const [anchor, setAnchor] = useState(todayISO);
   const [byId, setById] = useState({});
-  const [columns, setColumns] = useState(null); // columnId -> [todoId]
+  const [loaded, setLoaded] = useState(false);
+  const [dragColumns, setColumns] = useState(null); // columnId -> [todoId], only while dragging
   const [activeId, setActiveId] = useState(null);
   const [filter, setFilter] = useState(() => stored('board.filter', 'all'));
   const [showDone, setShowDone] = useState(() => stored('board.showDone', true));
@@ -105,6 +106,7 @@ export default function Board({ customers, changed }) {
       const list = await get(`/api/board?from=${days[0]}&to=${days[days.length - 1]}&today=${t}`);
       if (seq !== loadSeq.current) return;
       setById(Object.fromEntries(list.map((x) => [x.id, x])));
+      setLoaded(true);
     } catch (e) {
       toast(e.message);
     }
@@ -121,16 +123,17 @@ export default function Board({ customers, changed }) {
     return () => document.removeEventListener('visibilitychange', on);
   }, [load, activeId]);
 
-  useEffect(() => {
-    if (!activeId) setColumns(buildColumns(byId));
-  }, [byId, buildColumns, activeId]);
+  // Columns are derived from the data and the visible days. While a card is being dragged,
+  // a temporary copy (dragColumns) holds the in-between state.
+  const baseColumns = useMemo(() => buildColumns(byId), [byId, buildColumns]);
+  const columns = activeId && dragColumns ? dragColumns : baseColumns;
 
   // Bring the first day (today by default) into view when the range changes.
   useEffect(() => {
     if (!window.matchMedia('(max-width: 700px)').matches) return; // on a PC the backlog stays in view
     const el = scroller.current?.querySelector(`[data-col="${anchor}"]`);
     if (el) scroller.current.scrollTo({ left: el.offsetLeft - scroller.current.offsetLeft - 8, behavior: 'auto' });
-  }, [anchor, columns === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [anchor, loaded]);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -145,7 +148,8 @@ export default function Board({ customers, changed }) {
 
   const onDragStart = ({ active }) => {
     setActiveId(active.id);
-    dragOrigin.current = { column: findColumn(active.id), columns };
+    dragOrigin.current = { column: findColumn(active.id, baseColumns), columns: baseColumns };
+    setColumns(baseColumns);
     if (navigator.vibrate) navigator.vibrate(15);
   };
 
@@ -236,7 +240,7 @@ export default function Board({ customers, changed }) {
     }
   };
 
-  if (!columns) return <div className="board-loading">Lade …</div>;
+  if (!loaded) return <div className="board-loading">Lade …</div>;
 
   // Keep the overdue column in place while dragging its last card out, so the layout doesn't jump.
   const showOverdue = columns[OVERDUE].length > 0 || (activeId && dragOrigin.current?.columns[OVERDUE].length > 0);
@@ -297,7 +301,7 @@ export default function Board({ customers, changed }) {
               key={cid}
               id={cid}
               today={today}
-              items={columns[cid].map((x) => byId[x]).filter(Boolean)}
+              items={(columns[cid] || []).map((x) => byId[x]).filter(Boolean)}
               customerById={customerById}
               onToggle={toggleDone}
               onAdd={addTodo}
