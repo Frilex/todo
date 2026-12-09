@@ -41,22 +41,30 @@ export function createAuth(db, { username, password }) {
     res.setHeader('Set-Cookie', parts.join('; '));
   }
 
-  function login(req, res) {
+  // Checks username/password with a lockout after repeated failures per IP.
+  // Returns null when correct, otherwise { status, error }.
+  function verify(req, u = '', p = '') {
     const ip = req.ip || 'unknown';
     const f = failures.get(ip);
     if (f && f.until > Date.now()) {
-      return res.status(429).json({ error: 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.' });
+      return { status: 429, error: 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.' };
     }
-    const { username: u = '', password: p = '' } = req.body || {};
     const ok = safeEqual(u, username) & safeEqual(p, password);
     if (!ok) {
       const expired = f && f.until && f.until <= Date.now();
       const next = { count: (f && !expired ? f.count : 0) + 1, until: 0 };
       if (next.count >= MAX_FAILS) next.until = Date.now() + LOCK_MS;
       failures.set(ip, next);
-      return res.status(401).json({ error: 'Benutzername oder Passwort falsch.' });
+      return { status: 401, error: 'Benutzername oder Passwort falsch.' };
     }
     failures.delete(ip);
+    return null;
+  }
+
+  function login(req, res) {
+    const { username: u = '', password: p = '' } = req.body || {};
+    const err = verify(req, String(u), String(p));
+    if (err) return res.status(err.status).json({ error: err.error });
     purge.run(Date.now());
     const token = crypto.randomBytes(32).toString('base64url');
     insert.run(sha256(token), Date.now() + SESSION_DAYS * 864e5);
@@ -81,5 +89,5 @@ export function createAuth(db, { username, password }) {
     next();
   }
 
-  return { isAuthenticated, login, logout, guard, username };
+  return { isAuthenticated, verify, login, logout, guard, username };
 }

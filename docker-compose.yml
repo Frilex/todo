@@ -18,6 +18,8 @@ services:
       APP_USERNAME: ${APP_USERNAME:-alex}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD fehlt}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      # Öffentliche Adresse, wie sie im Browser steht (für die Claude-Anbindung), z. B. https://todo.example.de:4443
+      PUBLIC_URL: ${PUBLIC_URL:-}
       TZ: Europe/Berlin
     volumes:
       # Datenbank (todo.db) und Dateianhänge. Standard: Docker-Volume "todo-data".
