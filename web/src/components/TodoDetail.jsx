@@ -10,6 +10,7 @@ export default function TodoDetail({ id, customers, onClose, onChange }) {
   const [todo, setTodo] = useState(null);
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
+  const [google, setGoogle] = useState(null);
   const dirty = useRef(false);
   const notesTimer = useRef(null);
   const pendingNotes = useRef(null);
@@ -25,6 +26,10 @@ export default function TodoDetail({ id, customers, onClose, onChange }) {
         onClose();
       });
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    get('/api/google').then(setGoogle).catch(() => {});
+  }, []);
 
   const apply = useCallback((t) => {
     dirty.current = true;
@@ -237,6 +242,7 @@ export default function TodoDetail({ id, customers, onClose, onChange }) {
               <span>Arbeitszeit</span>
               <DurationInput value={todo.work_minutes} onChange={(m) => save({ work_minutes: m })} />
             </div>
+            {google?.configured && <GoogleField todo={todo} google={google} save={save} onUpdate={apply} />}
           </div>
 
           <Subtasks todo={todo} onUpdate={apply} toast={toast} />
@@ -269,6 +275,40 @@ export default function TodoDetail({ id, customers, onClose, onChange }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function GoogleField({ todo, google, save, onUpdate }) {
+  const toggle = async (on) => {
+    const t = await save({ gcal: on });
+    // The calendar is written in the background: fetch the result a moment later.
+    if (t) setTimeout(() => get(`/api/todos/${todo.id}`).then(onUpdate).catch(() => {}), 2500);
+  };
+  let hint = null;
+  if (!google.connected) {
+    hint = (
+      <>
+        Erst unter <a href="#/einstellungen">⚙ Einstellungen</a> mit Google verbinden.
+      </>
+    );
+  } else if (todo.gcal && todo.gcal_error) hint = <span className="error-text">Fehler: {todo.gcal_error}</span>;
+  else if (todo.gcal && !todo.date) hint = 'Wird eingetragen, sobald ein Datum gesetzt ist.';
+  else if (todo.gcal && todo.gcal_event_id) hint = `Im Kalender „${google.calendar_name || google.calendar_id}“${todo.time ? '' : ' (ganztägig)'}`;
+  else if (todo.gcal) hint = 'Wird eingetragen …';
+  return (
+    <div className="field gcal-field">
+      <span>Google Kalender</span>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={!!todo.gcal}
+          disabled={!google.connected && !todo.gcal}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        Als Termin eintragen
+      </label>
+      {hint && <div className="muted small">{hint}</div>}
     </div>
   );
 }

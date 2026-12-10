@@ -8,6 +8,7 @@ import { createAuth } from './auth.js';
 import { createStore } from './store.js';
 import { createOAuth } from './oauth.js';
 import { mcpHandler } from './mcp.js';
+import { createGoogle } from './google.js';
 
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
 
@@ -19,12 +20,17 @@ export function createApp({
   staticDir = null,
   publicUrl = null,
   timeZone = 'Europe/Berlin',
+  google: googleOptions = {},
 }) {
   const db = openDatabase(dataDir);
   const filesDir = path.join(dataDir, 'attachments');
   fs.mkdirSync(filesDir, { recursive: true });
   const auth = createAuth(db, { username, password });
-  const store = createStore(db, filesDir);
+  const hooks = {};
+  const store = createStore(db, filesDir, hooks);
+  const google = createGoogle(db, { publicUrl, timeZone, ...googleOptions });
+  hooks.changed = google.changed;
+  hooks.deleted = google.deleted;
 
   const app = express();
   app.disable('x-powered-by');
@@ -61,6 +67,9 @@ export function createApp({
     oauth.revoke(req.params.id);
     res.json(oauth.connections());
   });
+
+  // ---------- Google Calendar ----------
+  app.use('/api/google', google.router);
 
   // ---------- todos ----------
   app.get('/api/board', (req, res) => res.json(store.board(req.query)));
@@ -163,5 +172,6 @@ export function createApp({
   });
 
   app.locals.db = db;
+  app.locals.google = google;
   return app;
 }

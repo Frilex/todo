@@ -49,9 +49,13 @@ export const toId = (v) => {
   return n;
 };
 
-export function createStore(db, filesDir) {
+// hooks: { changed(id), deleted(row) } – called after a todo changed or was deleted
+// (used for the Google Calendar copy). Set them any time after creating the store.
+export function createStore(db, filesDir, hooks = {}) {
+  const changed = (id) => hooks.changed?.(Number(id));
   const summarySql = `
-    SELECT t.id, t.title, t.date, t.time, t.position, t.customer_id, t.work_minutes, t.done, t.done_at,
+    SELECT t.id, t.title, t.date, t.time, t.position, t.customer_id, t.work_minutes, t.done, t.done_at, t.gcal,
+      (t.gcal_error IS NOT NULL) AS gcal_failed,
       (SELECT COUNT(*) FROM subtasks s WHERE s.todo_id = t.id) AS subtask_count,
       (SELECT COUNT(*) FROM subtasks s WHERE s.todo_id = t.id AND s.done = 1) AS subtask_done,
       (SELECT COUNT(*) FROM attachments a WHERE a.todo_id = t.id) AS attachment_count,
@@ -139,14 +143,16 @@ export function createStore(db, filesDir) {
       const notes = str(b.notes, 'Notizen', { max: 2_000_000 }) ?? '';
       const work = b.work_minutes ? minutes(b.work_minutes) : 0;
       const subtasks = Array.isArray(b.subtasks) ? b.subtasks.map((s) => str(s, 'Unteraufgabe', { required: true })) : [];
+      const gcal = b.gcal ? 1 : 0;
       const id = db.transaction(() => {
         const r = db
-          .prepare('INSERT INTO todos (title, date, time, customer_id, position, work_minutes, notes) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(title, date, date ? time : null, customer, q.maxPos.get(date).p + 1, work, notes);
+          .prepare('INSERT INTO todos (title, date, time, customer_id, position, work_minutes, notes, gcal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(title, date, date ? time : null, customer, q.maxPos.get(date).p + 1, work, notes, gcal);
         const ins = db.prepare('INSERT INTO subtasks (todo_id, title, position) VALUES (?, ?, ?)');
         subtasks.forEach((s, i) => ins.run(r.lastInsertRowid, s, i));
         return r.lastInsertRowid;
       })();
+      if (gcal) changed(id);
       return q.summary.get(id);
     },
 
@@ -161,6 +167,7 @@ export function createStore(db, filesDir) {
       if ('time' in b) set.time = optTime(b.time);
       if ('customer_id' in b) set.customer_id = checkCustomer(b.customer_id);
       if ('work_minutes' in b) set.work_minutes = minutes(b.work_minutes);
+      if ('gcal' in b) set.gcal = b.gcal ? 1 : 0;
       const finalDate = 'date' in set ? set.date : t.date;
       if (finalDate === null && ('date' in b || 'time' in b)) set.time = null; // ohne Datum keine Uhrzeit
       if ('date' in set && set.date !== t.date) set.position = q.maxPos.get(set.date).p + 1;
@@ -177,6 +184,7 @@ export function createStore(db, filesDir) {
         db.prepare(
           `UPDATE todos SET ${keys.map((k) => `${k} = @${k}`).join(', ')}, updated_at = datetime('now') WHERE id = @id`
         ).run({ ...set, id: todoId });
+        changed(todoId);
       }
       return store.getTodo(todoId);
     },
@@ -184,7 +192,9 @@ export function createStore(db, filesDir) {
     deleteTodo(id) {
       const todoId = toId(id);
       const files = q.storedNames.all(todoId).map((r) => r.stored_name);
+      const row = q.todo.get(todoId);
       if (!db.prepare('DELETE FROM todos WHERE id = ?').run(todoId).changes) throw notFound('ToDo nicht gefunden.');
+      hooks.deleted?.(row);
       for (const f of files) fs.rmSync(path.join(filesDir, f), { force: true });
     },
 
@@ -197,7 +207,13 @@ export function createStore(db, filesDir) {
           updated_at = CASE WHEN date IS @date THEN updated_at ELSE datetime('now') END,
           date = @date, position = @pos
         WHERE id = @id`);
-      db.transaction(() => ids.forEach((tid, pos) => upd.run({ id: toId(tid), date, pos })))();
+      const moved = [];
+      db.transaction(() =>
+        ids.forEach((tid, pos) => {
+          if (upd.run({ id: toId(tid), date, pos }).changes) moved.push(tid);
+        })
+      )();
+      moved.forEach(changed);
     },
 
     // ---------- subtasks ----------
@@ -211,6 +227,7 @@ export function createStore(db, filesDir) {
         list.forEach((t) => ins.run(tid, t, pos++));
         if (list.length) reopen(tid); // eine neue offene Unteraufgabe öffnet das Haupt-ToDo wieder
       })();
+      changed(tid);
       return store.getTodo(tid);
     },
 
@@ -223,6 +240,7 @@ export function createStore(db, filesDir) {
         db.prepare('UPDATE subtasks SET title = ?, done = ? WHERE id = ?').run(title, done, s.id);
         if (!done) reopen(s.todo_id);
       })();
+      changed(s.todo_id);
       return store.getTodo(s.todo_id);
     },
 
@@ -231,6 +249,7 @@ export function createStore(db, filesDir) {
       if (!Array.isArray(ids)) throw bad('Reihenfolge ist ungültig.');
       const upd = db.prepare('UPDATE subtasks SET position = ? WHERE id = ? AND todo_id = ?');
       db.transaction(() => ids.forEach((sid, pos) => upd.run(pos, toId(sid), tid)))();
+      changed(tid);
       return store.getTodo(tid);
     },
 
@@ -238,6 +257,7 @@ export function createStore(db, filesDir) {
       const s = q.subtask.get(toId(id));
       if (!s) throw notFound('Unteraufgabe nicht gefunden.');
       db.prepare('DELETE FROM subtasks WHERE id = ?').run(s.id);
+      changed(s.todo_id);
       return store.getTodo(s.todo_id);
     },
 
