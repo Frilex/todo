@@ -23,7 +23,9 @@ const app = createApp({
   staticDir: path.join(root, 'dist'),
   publicUrl: env.PUBLIC_URL || null,
   timeZone: env.TZ || 'Europe/Berlin',
+  google: { clientId: env.GOOGLE_CLIENT_ID || null, clientSecret: env.GOOGLE_CLIENT_SECRET || null },
 });
+app.locals.google.start();
 
 const port = Number(env.PORT) || 3000;
 const server = app.listen(port, () => console.log(`ToDo-App läuft auf Port ${port}`));

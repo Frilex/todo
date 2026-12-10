@@ -32,7 +32,7 @@ export default function TodoCard({ todo: t, customer, onToggle, onOpen, overlay,
             </div>
           )}
           <div className="card-title">{t.title}</div>
-          {(customer || t.subtask_count > 0 || t.attachment_count > 0 || t.has_notes || t.work_minutes > 0) && (
+          {(customer || !!t.gcal || t.subtask_count > 0 || t.attachment_count > 0 || t.has_notes || t.work_minutes > 0) && (
             <div className="card-meta">
               {customer && <span className="cust-tag">{customer.name}</span>}
               {t.subtask_count > 0 && (
@@ -43,6 +43,11 @@ export default function TodoCard({ todo: t, customer, onToggle, onOpen, overlay,
               {t.attachment_count > 0 && <span title="Anhänge">📎 {t.attachment_count}</span>}
               {!!t.has_notes && <span title="Notizen">≡</span>}
               {t.work_minutes > 0 && <span title="Arbeitszeit">⏱ {formatMinutes(t.work_minutes)}</span>}
+              {!!t.gcal && (
+                <span className={t.gcal_failed ? 'gcal-failed' : ''} title={t.gcal_failed ? 'Google Kalender: Fehler' : 'Im Google Kalender'}>
+                  📅
+                </span>
+              )}
             </div>
           )}
         </div>

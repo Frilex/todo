@@ -32,7 +32,7 @@ function Shell({ username, onLogout }) {
           <a href="#/" className={route.view === 'board' ? 'active' : ''}>Board</a>
           <a href="#/kunden" className={route.view === 'customers' ? 'active' : ''}>Kunden &amp; Projekte</a>
         </nav>
-        <a href="#/einstellungen" className={`settings-link${route.view === 'settings' ? ' active' : ''}`} title="Claude-Zugriff" aria-label="Claude-Zugriff">
+        <a href="#/einstellungen" className={`settings-link${route.view === 'settings' ? ' active' : ''}`} title="Einstellungen" aria-label="Einstellungen">
           ⚙
         </a>
         <button className="btn ghost small logout" onClick={onLogout} title={`Abmelden (${username})`}>

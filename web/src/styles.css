@@ -1246,3 +1246,28 @@ textarea {
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
+
+/* ---------- Google Kalender ---------- */
+.gcal-field {
+  grid-column: 1 / -1;
+}
+.error-text {
+  color: var(--danger, #d33);
+}
+.card-meta .gcal-failed {
+  filter: grayscale(1);
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.google-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.google-row select,
+.google-row input {
+  width: auto;
+  max-width: 100%;
+}

@@ -89,6 +89,33 @@ const migrations = [
   );
   CREATE INDEX oauth_tokens_client ON oauth_tokens(client_id);
   `,
+  `
+  -- Google Kalender: gcal = 1 heißt "als Termin in Google Kalender eintragen"
+  ALTER TABLE todos ADD COLUMN gcal INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE todos ADD COLUMN gcal_event_id TEXT;
+  ALTER TABLE todos ADD COLUMN gcal_calendar_id TEXT;
+  ALTER TABLE todos ADD COLUMN gcal_hash TEXT;      -- Stand des zuletzt geschriebenen Termins
+  ALTER TABLE todos ADD COLUMN gcal_error TEXT;
+  CREATE TABLE google_account (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    email TEXT,
+    refresh_token TEXT NOT NULL,
+    access_token TEXT,
+    access_expires_at INTEGER,
+    app_url TEXT,
+    calendar_id TEXT NOT NULL DEFAULT 'primary',
+    calendar_name TEXT,
+    event_minutes INTEGER NOT NULL DEFAULT 60,
+    last_error TEXT,
+    connected_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  -- Termine gelöschter ToDos, die in Google noch gelöscht werden müssen
+  CREATE TABLE gcal_trash (
+    event_id TEXT NOT NULL,
+    calendar_id TEXT NOT NULL,
+    PRIMARY KEY (event_id, calendar_id)
+  );
+  `,
 ];
 
 function migrate(db) {

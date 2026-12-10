@@ -20,6 +20,9 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
       # Öffentliche Adresse, wie sie im Browser steht (für die Claude-Anbindung), z. B. https://todo.example.de:4443
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Google Kalender (optional): OAuth-Client aus der Google Cloud Console
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       TZ: Europe/Berlin
     volumes:
       # Datenbank (todo.db) und Dateianhänge. Standard: Docker-Volume "todo-data".

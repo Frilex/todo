@@ -65,6 +65,8 @@ function buildServer(store, { timeZone }) {
       notes: htmlToMarkdown(t.notes),
       subtasks: t.subtasks.map((s) => ({ id: s.id, title: s.title, done: !!s.done })),
       attachments: t.attachments.map((a) => ({ id: a.id, filename: a.filename, size: a.size })),
+      google_calendar: !!t.gcal,
+      ...(t.gcal_error ? { google_calendar_error: t.gcal_error } : {}),
       created_at: t.created_at,
       updated_at: t.updated_at,
     };
@@ -166,11 +168,15 @@ function buildServer(store, { timeZone }) {
         work_minutes: z.number().int().min(0).max(100000).optional().describe('Geplante/benötigte Arbeitszeit in Minuten'),
         notes: z.string().max(100000).optional().describe('Notizen in Markdown'),
         subtasks: z.array(z.string().min(1).max(500)).max(100).optional(),
+        google_calendar: z.boolean().optional().describe('Als Termin in Google Kalender eintragen (nur mit Datum wirksam; false entfernt den Termin)'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     run((a) => {
-      const t = store.createTodo(clean({ ...a, notes: a.notes !== undefined ? markdownToHtml(a.notes) : undefined }));
+      const { google_calendar, ...rest } = a;
+      const t = store.createTodo(
+        clean({ ...rest, gcal: google_calendar, notes: a.notes !== undefined ? markdownToHtml(a.notes) : undefined })
+      );
       return shapeFull(store.getTodo(t.id));
     })
   );
@@ -193,12 +199,13 @@ function buildServer(store, { timeZone }) {
         notes: z.string().max(100000).optional().describe('Neue Notizen in Markdown (ersetzt die alten)'),
         append_notes: z.string().max(100000).optional().describe('Markdown, das an die Notizen angehängt wird'),
         done: z.boolean().optional(),
+        google_calendar: z.boolean().optional().describe('Als Termin in Google Kalender eintragen (nur mit Datum wirksam; false entfernt den Termin)'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     run((a) => {
-      const { id: tid, add_work_minutes, append_notes, notes, ...rest } = a;
-      const patch = clean(rest);
+      const { id: tid, add_work_minutes, append_notes, notes, google_calendar, ...rest } = a;
+      const patch = clean({ ...rest, gcal: google_calendar });
       const current = store.getTodo(tid);
       if (notes !== undefined) patch.notes = markdownToHtml(notes);
       if (append_notes) patch.notes = (patch.notes ?? current.notes ?? '') + markdownToHtml(append_notes);
