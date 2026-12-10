@@ -215,3 +215,33 @@ test('notes conversion keeps structure', () => {
   assert.match(html, /<ol>/);
   assert.match(htmlToMarkdown(html), /1\. eins\n2\. zwei/);
 });
+
+test('notes conversion keeps fenced code blocks and inline code', () => {
+  const md = [
+    'Start mit `docker compose up -d` und **fett**.',
+    '',
+    '### Beispiel docker-compose.yml',
+    '',
+    '```yaml',
+    'services:',
+    '  app:',
+    '    environment:',
+    '      - DB_PASS=<geheim> & *nicht* fett',
+    '',
+    '    volumes:',
+    '      - ./data:/config',
+    '```',
+    '',
+    '- Punkt `a*b*c`',
+  ].join('\n');
+  const html = markdownToHtml(md);
+  assert.match(html, /<h3>Beispiel docker-compose\.yml<\/h3><pre><code class="language-yaml">services:\n  app:\n/);
+  assert.match(html, /- DB_PASS=&lt;geheim&gt; &amp; \*nicht\* fett\n\n    volumes:/);
+  assert.match(html, /<code>docker compose up -d<\/code>/);
+  assert.equal(htmlToMarkdown(html), md);
+  // HTML as the Tiptap editor stores it
+  assert.equal(
+    htmlToMarkdown('<p>a</p><pre><code class="language-js">if (x &lt; 1) {\n  y();\n}</code></pre><p>b <code>z</code></p>'),
+    'a\n\n```js\nif (x < 1) {\n  y();\n}\n```\n\nb `z`',
+  );
+});
